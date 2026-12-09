@@ -2,6 +2,8 @@
 #include <unistd.h>
 #include <stdint.h>
 
+t_block	*g_allocations = NULL;
+
 void	*malloc(size_t size)
 {
 	if (size == 0)
@@ -24,6 +26,8 @@ void	*malloc(size_t size)
 
 	t_block *block = ptr;
 	block->size = size;
+	block->next = g_allocations;
+	g_allocations = block;
 	
 	return (void *)(block + 1);
 }
