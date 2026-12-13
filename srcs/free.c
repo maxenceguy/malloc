@@ -1,31 +1,55 @@
 #include "malloc.h"
-#include <unistd.h>
 
-void	free(void *ptr)
+static int	zone_is_empty(t_zone *zone)
 {
-	if (ptr == NULL)
-		return;
+	t_block	*block;
 
-	t_block *block = (t_block *)ptr - 1;
-	long page = sysconf(_SC_PAGESIZE);
-	if (page < 1)
-		return;
+	block = zone->blocks;
+	while (block)
+	{
+		if (!block->free)
+			return (0);
+		block = block->next;
+	}
+	return (1);
+}
 
-	// unlink block from g_allocations
-	t_block *prev = NULL;
-	t_block *current = g_allocations;
-	while (current) {
-		if (current == block) {
+static void	remove_zone(t_zone *zone)
+{
+	t_zone	*prev;
+	t_zone	*current;
+
+	prev = NULL;
+	current = g_zones;
+	while (current)
+	{
+		if (current == zone)
+		{
 			if (prev)
 				prev->next = current->next;
 			else
-				g_allocations = current->next;
-			break;
+				g_zones = current->next;
+			munmap(zone, zone->size);
+			return ;
 		}
 		prev = current;
 		current = current->next;
 	}
+}
 
-	size_t length = ((sizeof(t_block) + block->size + (size_t)page - 1) / (size_t)page) * (size_t)page;
-	munmap(block, length);
+void	free(void *ptr)
+{
+	t_zone	*zone;
+	t_block	*block;
+
+	if (ptr == NULL)
+		return ;
+	block = find_block(ptr, &zone);
+	if (block == NULL || block->free)
+		return ;
+	block->free = 1;
+	if (zone->type == ZONE_LARGE)
+		remove_zone(zone);
+	else if (zone_is_empty(zone))
+		remove_zone(zone);
 }

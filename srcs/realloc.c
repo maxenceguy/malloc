@@ -1,34 +1,33 @@
 #include "malloc.h"
-#include <unistd.h>
-#include <stdint.h>
 #include <string.h>
 
 void	*realloc(void *ptr, size_t size)
 {
+	t_block	*block;
+	void	*new_ptr;
+	size_t	aligned;
+	size_t	copy_size;
+
 	if (ptr == NULL)
-		return malloc(size);
-
-	if (size == 0) {
+		return (malloc(size));
+	if (size == 0)
+	{
 		free(ptr);
-		return NULL;
+		return (NULL);
 	}
-
-	t_block *block = (t_block *)ptr - 1;
-	size_t old_size = block->size;
-
-	void *new_ptr = malloc(size);
+	block = find_block(ptr, NULL);
+	if (block == NULL || block->free)
+		return (NULL);
+	aligned = align_size(size);
+	if (aligned == 0)
+		return (NULL);
+	if (aligned <= block->size)
+		return (ptr);
+	new_ptr = malloc(size);
 	if (new_ptr == NULL)
-		return NULL;
-
-	// compar ethe old and new size to copy
-	size_t copy_size = 0;
-	if (old_size < size)
-		copy_size = old_size;
-	else
-		copy_size = size;
-
-	memcpy(new_ptr, ptr, copy_size); // copy old_ptr into the new one
+		return (NULL);
+	copy_size = block->size;
+	memcpy(new_ptr, ptr, copy_size);
 	free(ptr);
-	
-	return new_ptr;
+	return (new_ptr);
 }
