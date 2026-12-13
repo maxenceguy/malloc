@@ -1,5 +1,5 @@
-#ifndef UTILS_H
-# define UTILS_H
+#ifndef LIBFT_H
+# define LIBFT_H
 
 # include <stddef.h>
 

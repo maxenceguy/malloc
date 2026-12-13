@@ -8,8 +8,10 @@ TEST		= test_malloc
 
 CC			= cc
 CFLAGS		= -Wall -Wextra -Werror -fPIC
-INCLUDES	= -Iincludes
+INCLUDES	= -Iincludes -Ilibft
 LDFLAGS		= -pthread
+LIBFT_DIR	= libft
+LIBFT		= $(LIBFT_DIR)/libft.a
 
 SRCS		= srcs/mandatory/malloc.c \
 			  srcs/mandatory/free.c \
@@ -17,13 +19,7 @@ SRCS		= srcs/mandatory/malloc.c \
 			  srcs/mandatory/show_alloc_mem.c \
 			  srcs/bonus/mutex.c \
 			  srcs/bonus/calloc.c \
-			  srcs/bonus/show_alloc_mem_ex.c \
-			  utils/put_str.c \
-			  utils/put_ulong.c \
-			  utils/put_hex.c \
-			  utils/put_hex_byte.c \
-			  utils/ft_memcpy.c \
-			  utils/ft_memset.c
+			  srcs/bonus/show_alloc_mem_ex.c
 
 OBJS		= $(SRCS:.c=.o)
 
@@ -31,8 +27,11 @@ OBJS		= $(SRCS:.c=.o)
 
 all: $(NAME) $(LINK)
 
-$(NAME): $(OBJS)
-	$(CC) -shared -o $@ $(OBJS) $(LDFLAGS)
+$(LIBFT):
+	$(MAKE) -C $(LIBFT_DIR)
+
+$(NAME): $(LIBFT) $(OBJS)
+	$(CC) -shared -o $@ $(OBJS) $(LIBFT) $(LDFLAGS)
 
 $(LINK): $(NAME)
 	ln -sf $(NAME) $(LINK)
@@ -45,8 +44,10 @@ test: $(NAME) $(LINK)
 
 clean:
 	rm -f $(OBJS)
+	$(MAKE) -C $(LIBFT_DIR) clean
 
 fclean: clean
 	rm -f $(NAME) $(LINK) $(TEST)
+	$(MAKE) -C $(LIBFT_DIR) fclean
 
 re: fclean all

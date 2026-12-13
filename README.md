@@ -85,10 +85,11 @@ srcs/
     mutex.c
     calloc.c
     show_alloc_mem_ex.c
-utils/                   # write helpers (no printf in the library)
+libft/                   # helpers used by the allocator (own Makefile)
+  libft.h
+  put_*.c / ft_*.c
 includes/
   malloc.h
-  utils.h
 ```
 
 ---
@@ -219,7 +220,7 @@ Same map as `show_alloc_mem`, then a hex dump of each live block (first 64 bytes
 
 Mandatory: `mmap`, `munmap`, `sysconf(_SC_PAGESIZE)` / `getpagesize`, `getrlimit`, libft-style helpers on `write`, `pthread` for the bonus.
 
-`utils/` provides: `put_str`, `put_ulong`, `put_hex`, `put_hex_byte`, `ft_memcpy`, `ft_memset`.
+`libft/` provides the helpers we need for this project: `put_str`, `put_ulong`, `put_hex`, `put_hex_byte`, `ft_memcpy`, `ft_memset`. Unused libft functions were left out on purpose.
 
 ---
 
