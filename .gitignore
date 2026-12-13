@@ -5,3 +5,4 @@
 *.so
 test_malloc
 subject_malloc.pdf
+*.a
