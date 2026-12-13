@@ -1,5 +1,7 @@
 .claude
 .cursor
-.o
-.d
+*.o
+*.d
+*.so
+test_malloc
 subject_malloc.pdf

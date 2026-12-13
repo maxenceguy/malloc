@@ -1,5 +1,6 @@
 #include "malloc.h"
 
+/* Return 1 if every block in the zone is free. */
 static int	zone_is_empty(t_zone *zone)
 {
 	t_block	*block;
@@ -14,6 +15,7 @@ static int	zone_is_empty(t_zone *zone)
 	return (1);
 }
 
+/* Unlink a zone from g_zones and return its mapping to the kernel. */
 static void	remove_zone(t_zone *zone)
 {
 	t_zone	*prev;
@@ -37,7 +39,8 @@ static void	remove_zone(t_zone *zone)
 	}
 }
 
-void	free(void *ptr)
+/* Mark a block free, or unmap LARGE / empty TINY-SMALL zones. */
+void	free_unlocked(void *ptr)
 {
 	t_zone	*zone;
 	t_block	*block;
@@ -52,4 +55,12 @@ void	free(void *ptr)
 		remove_zone(zone);
 	else if (zone_is_empty(zone))
 		remove_zone(zone);
+}
+
+/* Thread-safe free wrapper. */
+void	free(void *ptr)
+{
+	malloc_lock();
+	free_unlocked(ptr);
+	malloc_unlock();
 }

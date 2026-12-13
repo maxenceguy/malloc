@@ -4,21 +4,17 @@
 
 t_zone	*g_zones = NULL;
 
-/*
-Get the zone type for the given size
-*/
+/* Pick TINY, SMALL, or LARGE from the requested size. */
 t_zone_type	get_zone_type(size_t size)
 {
 	if (size <= TINY_SIZE)
 		return (ZONE_TINY);
-	else if (size <= SMALL_SIZE)
+	if (size <= SMALL_SIZE)
 		return (ZONE_SMALL);
 	return (ZONE_LARGE);
 }
 
-/*
-Align the size to the next multiple of 16
-*/
+/* Round size up to the next multiple of 16 (0 on overflow). */
 size_t	align_size(size_t size)
 {
 	size_t	mod;
@@ -31,9 +27,7 @@ size_t	align_size(size_t size)
 	return (size + 16 - mod);
 }
 
-/*
-Get the length of the zone for the given type and size
-*/
+/* Bytes to mmap for this zone kind, rounded up to a page multiple. */
 size_t	zone_length(t_zone_type type, size_t size)
 {
 	long	page_length;
@@ -61,9 +55,7 @@ size_t	zone_length(t_zone_type type, size_t size)
 		* (size_t)page_length);
 }
 
-/*
-Ask the kernel for one zone and write its header at the start
-*/
+/* Ask the kernel for one zone and write its header at the start. */
 t_zone	*create_zone(t_zone_type type, size_t size)
 {
 	size_t	length;
@@ -85,11 +77,13 @@ t_zone	*create_zone(t_zone_type type, size_t size)
 	return (zone);
 }
 
+/* Address where the next t_block would start after this one. */
 static t_block	*block_after(t_block *block)
 {
 	return ((t_block *)((char *)(block + 1) + block->size));
 }
 
+/* Return 1 if header + payload of size still fits inside the zone mmap. */
 static int	block_fits(t_zone *zone, t_block *block, size_t size)
 {
 	size_t	end;
@@ -98,6 +92,7 @@ static int	block_fits(t_zone *zone, t_block *block, size_t size)
 	return (end <= zone->size);
 }
 
+/* Reuse the first free block that is large enough. */
 static void	*take_free_block(t_zone *zone, size_t size)
 {
 	t_block	*block;
@@ -115,9 +110,7 @@ static void	*take_free_block(t_zone *zone, size_t size)
 	return (NULL);
 }
 
-/*
-Place a user block in the zone: reuse a free one, or append after the last.
-*/
+/* Place a user block in the zone: reuse a free one, or append after the last. */
 void	*place_block(t_zone *zone, size_t size)
 {
 	t_block	*block;
@@ -154,6 +147,7 @@ void	*place_block(t_zone *zone, size_t size)
 	return (block + 1);
 }
 
+/* Find an existing TINY/SMALL zone that can hold size (NULL for LARGE). */
 static t_zone	*find_zone_with_space(t_zone_type type, size_t size)
 {
 	t_zone	*zone;
@@ -161,41 +155,42 @@ static t_zone	*find_zone_with_space(t_zone_type type, size_t size)
 	t_block	*last;
 
 	if (type == ZONE_LARGE)
-		return (NULL);
-	zone = g_zones;
+		return (NULL); // LARGE always gets a fresh mmap
+	zone = g_zones; // walk every mapped zone
 	while (zone)
 	{
-		if (zone->type == type)
+		if (zone->type == type) // TINY looks in TINY, SMALL in SMALL
 		{
-			block = zone->blocks;
+			block = zone->blocks; // first reuse a freed block
 			while (block)
 			{
 				if (block->free && block->size >= size)
-					return (zone);
+					return (zone); // this zone already has room
 				block = block->next;
 			}
-			if (zone->blocks == NULL)
+			if (zone->blocks == NULL) // empty zone: first block after t_zone
 			{
 				block = (t_block *)((char *)zone
-						+ align_size(sizeof(t_zone)));
-				if (block_fits(zone, block, size))
+						+ align_size(sizeof(t_zone))); // skip zone header
+				if (block_fits(zone, block, size)) // still inside the mmap?
 					return (zone);
 			}
-			else
+			else // no free block: try to append after the last one
 			{
 				last = zone->blocks;
 				while (last->next)
-					last = last->next;
-				block = block_after(last);
-				if (block_fits(zone, block, size))
+					last = last->next; // reach the end of the block list
+				block = block_after(last); // address right after last payload
+				if (block_fits(zone, block, size)) // new block fits in zone?
 					return (zone);
 			}
 		}
-		zone = zone->next;
+		zone = zone->next; // try the next zone of any kind
 	}
-	return (NULL);
+	return (NULL); // no existing zone works, malloc will create one
 }
 
+/* From a user pointer, find its t_block and optionally its zone. */
 t_block	*find_block(void *ptr, t_zone **zone_out)
 {
 	t_zone	*zone;
@@ -222,10 +217,8 @@ t_block	*find_block(void *ptr, t_zone **zone_out)
 	return (NULL);
 }
 
-/*
-Allocate memory for the user
-*/
-void	*malloc(size_t size)
+/* Allocate without taking the mutex. Callers that already hold the lock use this. */
+void	*alloc_unlocked(size_t size)
 {
 	t_zone_type	type;
 	t_zone		*zone;
@@ -247,4 +240,15 @@ void	*malloc(size_t size)
 		g_zones = zone;
 	}
 	return (place_block(zone, aligned));
+}
+
+/* Thread-safe malloc wrapper. */
+void	*malloc(size_t size)
+{
+	void	*ptr;
+
+	malloc_lock();
+	ptr = alloc_unlocked(size);
+	malloc_unlock();
+	return (ptr);
 }

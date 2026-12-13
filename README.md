@@ -1,139 +1,151 @@
 # Malloc
 
-Custom `malloc` / `free` / `realloc` library. Memory comes from the kernel with `mmap` and goes back with `munmap`. The library never calls the libc allocator for its own bookkeeping.
+Custom `malloc` / `free` / `realloc` shared library. Memory comes from the kernel with `mmap` and goes back with `munmap`. The library never calls the libc allocator for its own bookkeeping.
 
-## New concepts
-
-**Page.** Fixed-size unit the OS uses to manage memory (usually 4096 bytes on Linux). The kernel tracks memory page by page, not byte by byte. Every zone size is a multiple of the page size.
-
-**Allocation zone.** One chunk taken from the kernel with a single `mmap`. `malloc` cuts that chunk into smaller blocks and returns those blocks to the program. `free` gives a block back to its zone so a later `malloc` can reuse it. The zone stays mapped. That is how small allocations avoid one `mmap` and one `munmap` per call.
-
-## How our allocator works
-
-### Three zone kinds
-
-| Kind | User size | Zone size (this project) | Rule |
-|---|---|---|---|
-| TINY | 1 to 128 | 16384 bytes | Shared: at least 100 blocks in one mmap |
-| SMALL | 129 to 1024 | 106496 bytes | Shared: at least 100 blocks in one mmap |
-| LARGE | 1025 and above | one page multiple for that request | One allocation = one mmap |
-
-`TINY_SIZE` (128) and `SMALL_SIZE` (1024) are the limits `n` and `m` from the subject. `BLOCKS_PER_ZONE` is 100.
-
-### Why LARGE is different
-
-TINY and SMALL requests are cheap and frequent. Pre-allocating one big zone and slicing it into many blocks saves system calls: a hundred `malloc(16)` can share one `mmap`.
-
-LARGE requests are rare and heavy. Putting several of them in one shared zone would:
-
-- Waste a lot of memory if only one large block is alive
-- Keep a huge mapping mapped after `free` unless we manage holes carefully
-- Risk mixing unrelated large buffers in the same mapping (for example a libc `printf` buffer and a user `malloc(2048)`)
-
-So each LARGE allocation gets its own `mmap`, sized for that request only (rounded up to a page). On `free`, that mapping is returned with `munmap` immediately. TINY and SMALL zones stay mapped and recycle freed blocks.
-
-### Data structures
-
-```c
-t_zone   // one mmap
-  type   // TINY, SMALL, or LARGE
-  size   // length passed to mmap
-  next   // next zone of any kind (global list g_zones)
-  blocks // first t_block in this zone
-
-t_block  // one user allocation
-  size   // payload size (16-byte aligned)
-  free   // 1 if reusable, 0 if in use
-  next   // next block inside the same zone
-  pad    // padding so sizeof(t_block) is 32 (keeps the user pointer 16-byte aligned)
-```
-
-`g_zones` is the single allowed global: the head of the zone list.
-
-### Helpers
-
-- `get_zone_type(size)` — TINY, SMALL, or LARGE
-- `align_size(size)` — round up to a multiple of 16 (returns 0 on overflow)
-- `zone_length(type, size)` — bytes to ask `mmap` for (page multiple, includes headers)
-- `create_zone(type, size)` — `mmap` + write the `t_zone` header
-- `place_block(zone, size)` — reuse a free block, or append a new one after the last
-- `find_block(ptr, &zone)` — from a user pointer, find its `t_block` and zone
-
-### malloc / free / realloc flow
-
-1. `malloc` aligns the size, picks the zone kind, searches an existing TINY/SMALL zone with space (LARGE always creates a new zone), then `place_block`.
-2. `free` finds the block, marks `free = 1`. LARGE zones are unmapped. Empty TINY/SMALL zones are unmapped too.
-3. `realloc` grows in place when the current block is already large enough; otherwise it `malloc`s, copies, and `free`s. Failure leaves the old block untouched.
-
-### Memory layout (horizontal bar)
-
-One bar is one `mmap`. The zone header sits at the start. Each user pointer sits after its own `t_block`. Free space stays at the end of the same mapping until the zone is full.
+## Layout
 
 ```
-TINY zone = 16384 bytes (one mmap)
-
-|<-- t_zone -->|<- t_block ->|<-- malloc 32 -->|<- t_block ->|<-- malloc 16 -->|<---------- free ---------->|
-0            31 32         63 64             95 96        127 128           143 144                   16383
+srcs/
+  main.c                 # local test binary only
+  mandatory/             # subject mandatory part
+    malloc.c
+    free.c
+    realloc.c
+    show_alloc_mem.c
+  bonus/                 # subject bonuses
+    mutex.c
+    calloc.c
+    show_alloc_mem_ex.c
+utils/                   # write-based helpers (no printf in the library)
+includes/
+  malloc.h
+  utils.h
 ```
 
-```
-When the TINY zone is full:
-
-|<-- t_zone A -->|<----------- ~100 mallocs, no room left ----------->|
-         zone->next
-              |
-              v
-|<-- t_zone B -->|<- t_block ->|<-- malloc -->|<---------- free ---------->|
-```
-
-```
-LARGE zone = 4096 bytes (one malloc, its own mmap)
-
-|<-- t_zone -->|<- t_block ->|<---- malloc 1025 ---->|<-- page remainder -->|
-0            31 32         63 64                  ~1095 ~1096             4095
-```
-
-- `zone->next` links zones (other mmaps).
-- `block->next` links blocks inside one zone.
-- The pointer returned by `malloc` starts at byte 64 in a fresh zone (always 16-byte aligned).
-
-## Build
+Build:
 
 ```
 make          # libft_malloc_$HOSTTYPE.so + symlink libft_malloc.so
-make test     # local test binary
+make test     # ./test_malloc
 ./test_malloc
 ```
 
-## Tools
+## Concepts
 
-### Functions
+**Page.** Fixed-size unit the OS uses to manage memory (usually 4096 bytes on Linux). Every zone size is a multiple of the page size.
+
+**Zone.** One `mmap` chunk. TINY and SMALL zones are shared pools. LARGE is one mapping per allocation.
+
+**Block.** One user allocation inside a zone: a `t_block` header followed by the payload returned to the caller.
+
+## Zone kinds
+
+| Kind | User size | Zone size (this project) | Rule |
+|---|---|---|---|
+| TINY | 1 to 128 | 16384 bytes | Shared: at least 100 max-size blocks |
+| SMALL | 129 to 1024 | 106496 bytes | Shared: at least 100 max-size blocks |
+| LARGE | 1025+ | page multiple for that request | One allocation = one mmap |
+
+`TINY_SIZE` = 128, `SMALL_SIZE` = 1024, `BLOCKS_PER_ZONE` = 100.
+
+TINY/SMALL stay mapped and recycle freed blocks. LARGE is unmapped on `free`. An empty TINY/SMALL zone is unmapped too.
+
+## Data structures
+
+```c
+t_zone   // header at byte 0 of one mmap
+  type   // TINY, SMALL, or LARGE                         4 bytes
+  (gap)  // compiler padding                              4 bytes
+  size   // length passed to mmap                         8 bytes
+  next   // another zone (another mmap)                   8 bytes
+  blocks // first t_block inside this mmap                8 bytes
+         // total: 32 bytes
+
+t_block  // header written just before the user's bytes
+  size   // user payload size (multiple of 16)            8 bytes
+  free   // 1 if reusable, 0 if in use                    8 bytes
+  next   // next t_block in the same zone                 8 bytes
+  pad    // unused; keeps the header at 32 bytes          8 bytes
+         // total: 32 bytes
+```
+
+`g_zones` is the zone-list head. `g_malloc_mutex` is the second allowed global (thread-safety bonus).
+
+`malloc` returns the address after the `t_block`. `free` steps 32 bytes back to find the header.
+
+## Alignment and pad
+
+Payload sizes are rounded up to a multiple of 16 so every next block stays 16-byte aligned.
+
+`pad` is unused storage that makes `sizeof(t_block) == 32`. Without it the header would be 24 bytes and the first user pointer could land at byte 56 (`56 % 16 != 0`).
 
 ```
-void *mmap(void *addr, size_t length, int prot, int flags, int fd, off_t offset);
+0      4      8              16             24             32
++------+------+--------------+--------------+--------------+
+| type | gap  | size         | next         | blocks       |
+| 4 B  | 4 B  | 8 B          | 8 B          | 8 B          |
++------+------+--------------+--------------+--------------+
 ```
 
-Asks the OS for a chunk of memory. Maps a region of virtual memory into the process.
-
 ```
-int munmap(void *addr, size_t length);
-```
-
-Tells the kernel the mapped region is no longer needed.
-
-```
-long page_size = sysconf(_SC_PAGESIZE);
+0                  32                 64                 96                 128       144
++------------------+------------------+------------------+------------------+---------+
+| t_zone           | t_block          | user A           | t_block          | user B  |
+| 32 B             | 32 B             | 32 B             | 32 B             | 16 B    |
++------------------+------------------+------------------+------------------+---------+
 ```
 
-Returns the size of one memory page in bytes (usually 4096 on Linux).
+## Flows
+
+1. `malloc` aligns, picks the zone kind, reuses a TINY/SMALL zone with space (LARGE always creates one), then `place_block`.
+2. `free` marks the block free. LARGE or fully empty TINY/SMALL zones are `munmap`ped.
+3. `realloc` returns the same pointer when the block is already large enough; otherwise it allocates, copies, and frees. Failure leaves the old block valid.
+4. `show_alloc_mem` prints live allocations by ascending address, grouped TINY / SMALL / LARGE, then the total.
+
+## show_alloc_mem
+
+Debug view of the heap. Required by the subject so you can prove zone layout during defense. Output shape:
 
 ```
-int getrlimit(int resource, struct rlimit *rlim);
+TINY : 0xA0000
+0xA0040 - 0xA0060 : 32 bytes
+SMALL : 0xAD000
+0xAD040 - 0xAD110 : 208 bytes
+LARGE : 0xB0000
+0xB0040 - 0xB0840 : 2048 bytes
+Total : 2288 bytes
 ```
 
-Optional: how much memory the process may use (soft / hard limits).
+Only live (non-free) blocks are listed. The library prints with `write` only: `printf` is forbidden in the `.so`.
 
-### Others
+## Allowed functions (mandatory)
 
-libft / libc helpers for things like `memcpy` in `realloc`.
-libpthread for a thread-safe allocator (bonus).
+- `mmap` / `munmap`
+- `sysconf(_SC_PAGESIZE)` (or `getpagesize` on macOS)
+- `getrlimit`
+- helpers equivalent to libft built on `write`
+- `pthread` for the thread-safe bonus
+
+`utils/` holds `put_str`, `put_ulong`, `put_hex`, `put_hex_byte`, `ft_memcpy`, `ft_memset`.
+
+## Bonuses
+
+- **Thread-safe.** `srcs/bonus/mutex.c` owns `g_malloc_mutex`. Public API functions lock around unlocked internals so `realloc` does not deadlock.
+- **`calloc`.** `count * size` with overflow check, then zero-fill.
+- **`show_alloc_mem_ex`.** Same map as `show_alloc_mem`, plus a hex dump of the first 64 bytes of each live block.
+
+## Tests
+
+`srcs/main.c` is not part of the deliverable. `make test` builds `./test_malloc`, which covers:
+
+1. Zone helpers and sizes
+2. Concurrent TINY / SMALL / LARGE allocations
+3. Edge cases (`malloc(0)`, overflow, invalid / double free)
+4. Free reuse inside a zone
+5. `realloc` grow / shrink / failure
+6. `show_alloc_mem`
+7. Bonus `calloc` and `show_alloc_mem_ex`
+8. Bonus multi-thread stress
+9. TINY packing stress (120 small allocs)
+
+Note: linking the test with this malloc means libc calls such as `printf` also go through it, so `show_alloc_mem` may show an extra LARGE block from stdio buffers. That is expected.

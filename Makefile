@@ -9,16 +9,21 @@ TEST		= test_malloc
 CC			= cc
 CFLAGS		= -Wall -Wextra -Werror -fPIC
 INCLUDES	= -Iincludes
+LDFLAGS		= -pthread
 
-# Add libft later: put it at ./libft and uncomment LIBFT lines
-# LIBFT_DIR	= libft
-# LIBFT		= $(LIBFT_DIR)/libft.a
-# INCLUDES	+= -I$(LIBFT_DIR)/includes
-
-SRCS		= srcs/malloc.c \
-			  srcs/free.c \
-			  srcs/realloc.c \
-			  srcs/show_alloc_mem.c
+SRCS		= srcs/mandatory/malloc.c \
+			  srcs/mandatory/free.c \
+			  srcs/mandatory/realloc.c \
+			  srcs/mandatory/show_alloc_mem.c \
+			  srcs/bonus/mutex.c \
+			  srcs/bonus/calloc.c \
+			  srcs/bonus/show_alloc_mem_ex.c \
+			  utils/put_str.c \
+			  utils/put_ulong.c \
+			  utils/put_hex.c \
+			  utils/put_hex_byte.c \
+			  utils/ft_memcpy.c \
+			  utils/ft_memset.c
 
 OBJS		= $(SRCS:.c=.o)
 
@@ -27,25 +32,21 @@ OBJS		= $(SRCS:.c=.o)
 all: $(NAME) $(LINK)
 
 $(NAME): $(OBJS)
-	$(CC) -shared -o $@ $(OBJS)
-#	$(CC) -shared -o $@ $(OBJS) $(LIBFT)
+	$(CC) -shared -o $@ $(OBJS) $(LDFLAGS)
 
 $(LINK): $(NAME)
 	ln -sf $(NAME) $(LINK)
 
-# Local test binary (not part of the deliverable)
 test: $(NAME) $(LINK)
-	$(CC) $(CFLAGS) $(INCLUDES) srcs/main.c -L. -lft_malloc -Wl,-rpath,. -o $(TEST)
+	$(CC) $(CFLAGS) $(INCLUDES) srcs/main.c -L. -lft_malloc -Wl,-rpath,. $(LDFLAGS) -o $(TEST)
 
 %.o: %.c
 	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@
 
 clean:
 	rm -f $(OBJS)
-#	$(MAKE) -C $(LIBFT_DIR) clean
 
 fclean: clean
 	rm -f $(NAME) $(LINK) $(TEST)
-#	$(MAKE) -C $(LIBFT_DIR) fclean
 
 re: fclean all
