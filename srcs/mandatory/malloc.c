@@ -120,30 +120,30 @@ void	*place_block(t_zone *zone, size_t size)
 	if (zone == NULL || size == 0)
 		return (NULL);
 	size = align_size(size);
-	payload = take_free_block(zone, size);
+	payload = take_free_block(zone, size); // try a previously freed block first
 	if (payload)
-		return (payload);
+		return (payload); // reused: header already exists, return its payload
 	if (zone->blocks == NULL)
 	{
 		block = (t_block *)((char *)zone + align_size(sizeof(t_zone)));
 		if (!block_fits(zone, block, size))
 			return (NULL);
-		block->size = size;
-		block->free = 0;
-		block->next = NULL;
-		zone->blocks = block;
+		block->size = size; // how many user bytes follow
+		block->free = 0; // marked in use
+		block->next = NULL; // only block so far
+		zone->blocks = block; // zone list starts here
 		return (block + 1);
 	}
 	last = zone->blocks;
 	while (last->next)
 		last = last->next;
-	block = block_after(last);
+	block = block_after(last); // next header would start right after last payload
 	if (!block_fits(zone, block, size))
 		return (NULL);
 	block->size = size;
 	block->free = 0;
 	block->next = NULL;
-	last->next = block;
+	last->next = block; // link the new block at the end of the list
 	return (block + 1);
 }
 
@@ -223,6 +223,7 @@ void	*alloc_unlocked(size_t size)
 	t_zone_type	type;
 	t_zone		*zone;
 	size_t		aligned;
+	void		*payload;
 
 	if (size == 0)
 		return (NULL);
@@ -239,7 +240,13 @@ void	*alloc_unlocked(size_t size)
 		zone->next = g_zones;
 		g_zones = zone;
 	}
-	return (place_block(zone, aligned));
+	payload = place_block(zone, aligned);
+	if (payload == NULL && zone->blocks == NULL)
+	{
+		g_zones = zone->next;
+		munmap(zone, zone->size);
+	}
+	return (payload);
 }
 
 /* Thread-safe malloc wrapper. */
