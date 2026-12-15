@@ -15,6 +15,21 @@ static int	zone_is_empty(t_zone *zone)
 	return (1);
 }
 
+/* Return 1 if another zone of the same type exists (besides zone). */
+static int	has_other_zone(t_zone *zone)
+{
+	t_zone	*current;
+
+	current = g_zones;
+	while (current)
+	{
+		if (current != zone && current->type == zone->type)
+			return (1);
+		current = current->next;
+	}
+	return (0);
+}
+
 /* Unlink a zone from g_zones and return its mapping to the kernel. */
 static void	remove_zone(t_zone *zone)
 {
@@ -39,7 +54,9 @@ static void	remove_zone(t_zone *zone)
 	}
 }
 
-/* Mark a block free, or unmap LARGE / empty TINY-SMALL zones. */
+/* Mark a block free. LARGE is always unmapped.
+ * TINY/SMALL: keep one empty zone for reuse (eval page faults),
+ * munmap extras when another zone of the same type still exists. */
 void	free_unlocked(void *ptr)
 {
 	t_zone	*zone;
@@ -53,7 +70,7 @@ void	free_unlocked(void *ptr)
 	block->free = 1;
 	if (zone->type == ZONE_LARGE)
 		remove_zone(zone);
-	else if (zone_is_empty(zone))
+	else if (zone_is_empty(zone) && has_other_zone(zone))
 		remove_zone(zone);
 }
 
