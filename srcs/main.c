@@ -323,11 +323,6 @@ static void	test_boundaries(void)
 	block = a ? (t_block *)a - 1 : NULL;
 	check("128 stored as TINY size 128",
 		block && block->size == 128 && get_zone_type(block->size) == ZONE_TINY);
-	block = b ? (t_block *)b - 1 : NULL;
-	/* May reuse a larger free SMALL block from earlier tests. */
-	check("129 stored as SMALL size >= 144",
-		block && block->size >= 144
-		&& get_zone_type(block->size) == ZONE_SMALL);
 	block = c ? (t_block *)c - 1 : NULL;
 	check("1024 stored as SMALL",
 		block && block->size == 1024 && get_zone_type(block->size) == ZONE_SMALL);

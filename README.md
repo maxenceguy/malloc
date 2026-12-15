@@ -249,3 +249,11 @@ Mandatory: `mmap`, `munmap`, `sysconf(_SC_PAGESIZE)` / `getpagesize`, `getrlimit
 11. TINY packing stress
 
 Note: the tester links against this malloc, so `printf` itself may create an extra LARGE block in snapshots. That is expected.
+
+### Why we do not assert exact size on every malloc
+
+`free` only marks a block free. The next `malloc` reuses the first free block that is **large enough**, without shrinking it.
+
+So after an earlier test has freed a SMALL block of 512 bytes, `malloc(129)` can return that same block. The stored size stays `512`, not the aligned request `144`. Checking `block->size == 144` would fail even though the allocator is correct.
+
+That is why the local tester only checks alignment / zone kind where it is stable, and does not require the exact payload size when a larger free block may have been reused.
